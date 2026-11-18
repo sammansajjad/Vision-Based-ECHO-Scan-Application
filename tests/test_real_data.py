@@ -5,7 +5,10 @@ import numpy as np
 
 from cv_pipeline.camus_adapter import CAMUS_ROOT, load_camus_frame
 from cv_pipeline.mask_utils import to_binary_lv_mask
-from cv_pipeline.model_input import transform_image_and_mask
+from cv_pipeline.model_input import (
+    restore_mask_to_original,
+    transform_image_and_mask,
+)
 from cv_pipeline.pipeline import STATUS_QUALITY_PASSED, run_pipeline
 
 
@@ -85,6 +88,25 @@ class TestRealCamusFrames(unittest.TestCase):
                     self.assertEqual(
                         geometry.original_width,
                         image_input.image.shape[1],
+                    )
+
+                    # Restore the transformed mask to the original
+                    # CAMUS image dimensions.
+                    restored_mask = restore_mask_to_original(
+                        transformed_mask,
+                        geometry,
+                    )
+
+                    # Verify restored dimensions.
+                    self.assertEqual(
+                        restored_mask.shape,
+                        original_mask.shape,
+                    )
+
+                    # Verify restored mask properties.
+                    self.assertEqual(restored_mask.dtype, np.uint8)
+                    self.assertTrue(
+                        set(np.unique(restored_mask)).issubset({0, 1})
                     )
 
                     # Confirm valid physical spacing.

@@ -100,12 +100,12 @@ def load_best_dice(path, validation_protocol) -> float:
     )
     return -1.0
 
-
 def make_loader(
     split: str,
     batch_size: int,
     shuffle: bool,
     augment: bool = False,
+    augment_seed: int = 0,
 ) -> DataLoader:
     """Create a CAMUS DataLoader for 4CH ED and ES frames."""
     dataset = CAMUSDataset(
@@ -114,6 +114,7 @@ def make_loader(
         phases=("ED", "ES"),
         target_size=(256, 256),
         augment=augment,
+        augment_seed=augment_seed,
     )
 
     return DataLoader(
@@ -122,6 +123,26 @@ def make_loader(
         shuffle=shuffle,
         num_workers=0,
     )
+def sample_weighted_mean_loss(
+    batch_losses: list[tuple[float, int]]
+) -> float:
+    """Calculate mean loss weighted by the number of samples in each batch."""
+    if not batch_losses:
+        raise ValueError("Cannot calculate loss from empty batches.")
+
+    total_samples = sum(batch_size for _, batch_size in batch_losses)
+
+    if total_samples <= 0 or any(
+        batch_size <= 0 for _, batch_size in batch_losses
+    ):
+        raise ValueError("Batch sizes must be positive.")
+
+    total_loss = sum(
+        batch_loss * batch_size
+        for batch_loss, batch_size in batch_losses
+    )
+
+    return total_loss / total_samples
 
 
 def evaluate(model, loader, device):
@@ -220,7 +241,6 @@ def main():
             "split (default: 2, smoke test)."
         ),
     )
-
     parser.add_argument(
         "--augment",
         action="store_true",
@@ -248,7 +268,9 @@ def main():
     if args.max_train_batches < 0 or args.max_val_batches < 0:
         parser.error("batch limits must be zero or positive")
 
-    if args.run_name and not re.fullmatch(r"[A-Za-z0-9_-]+", args.run_name):
+    if args.run_name and not re.fullmatch(
+        r"[A-Za-z0-9_-]+", args.run_name
+    ):
         parser.error(
             "--run-name may contain only letters, digits, '-' and '_'"
         )
@@ -260,11 +282,13 @@ def main():
     device = torch.device("cpu")
 
     train_loader = make_loader(
-        "train",
-        args.batch_size,
-        shuffle=True,
-        augment=args.augment,
-    )
+    "train",
+    args.batch_size,
+    shuffle=True,
+    augment=args.augment,
+    augment_seed=args.seed,
+)
+
     val_loader = make_loader(
         "validation",
         args.batch_size,
@@ -272,10 +296,12 @@ def main():
     )
 
     model = UNet().to(device)
+
     optimizer = torch.optim.Adam(
         model.parameters(),
         lr=1e-3,
     )
+
     criterion = nn.BCEWithLogitsLoss()
 
     checkpoint_dir = os.path.join("outputs", "checkpoints")
@@ -326,6 +352,8 @@ def main():
 
     for epoch in range(args.epochs):
         model.train()
+
+        # Store (batch loss, batch sample count).
         batch_losses = []
 
         for batch_index, batch in enumerate(train_loader):
@@ -346,7 +374,11 @@ def main():
             loss.backward()
             optimizer.step()
 
-            batch_losses.append(loss.item())
+            current_batch_size = images.shape[0]
+
+            batch_losses.append(
+                (loss.item(), current_batch_size)
+            )
 
         if not batch_losses:
             raise ValueError("No training batches were processed.")
@@ -375,9 +407,11 @@ def main():
                 device,
             )
 
+        train_loss = sample_weighted_mean_loss(batch_losses)
+
         print(
             f"Epoch {epoch + 1}/{args.epochs} | "
-            f"train_loss={np.mean(batch_losses):.4f} | "
+            f"train_loss={train_loss:.4f} | "
             f"val_loss={val_metrics['loss']:.4f} | "
             f"val_dice={val_metrics['dice']:.4f} | "
             f"val_iou={val_metrics['iou']:.4f}"
@@ -411,8 +445,11 @@ def main():
                 augment=args.augment,
                 run_name=args.run_name,
             )
+
             best_dice = current_dice
+
             print(f"New best validation Dice: {best_dice:.4f}")
+
         else:
             print(
                 f"Best validation Dice remains: {best_dice:.4f}"

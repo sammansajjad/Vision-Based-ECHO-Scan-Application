@@ -1,3 +1,4 @@
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,7 +44,7 @@ class TestAugmentImageAndMask(unittest.TestCase):
 
     def test_output_dtypes_and_value_ranges(self):
         image, mask = make_block_pair()
-        image[0, 0] = 1.0  # exercise the upper clip with gain > 1
+        image[0, 0] = 1.0
         for seed in range(30):
             with self.subTest(seed=seed):
                 out_image, out_mask, _ = augment_image_and_mask(
@@ -64,11 +65,9 @@ class TestAugmentImageAndMask(unittest.TestCase):
                 out_image, _, _ = augment_image_and_mask(
                     image, mask, np.random.default_rng(seed)
                 )
-                # Far corners are untouched by the block after augmentation.
                 self.assertTrue(np.all(out_image[:6, :6] == 0.0))
                 self.assertTrue(np.all(out_image[-6:, -6:] == 0.0))
 
-        # An all-zero image must stay all-zero (no additive offset).
         zeros = np.zeros((64, 64), dtype=np.float32)
         out_image, _, _ = augment_image_and_mask(
             zeros, mask, np.random.default_rng(0)
@@ -110,8 +109,6 @@ class TestAugmentImageAndMask(unittest.TestCase):
         self.assertGreater(applied_count, 0)
 
     def test_guard_falls_back_to_unaugmented_copy(self):
-        # A full-frame mask shrunk to half scale keeps only ~25% of its
-        # foreground, so every attempt is rejected.
         config = AugmentationConfig(
             max_rotation_deg=0.0,
             scale_range=(0.5, 0.5),
@@ -218,8 +215,9 @@ class TestCAMUSDatasetAugmentation(unittest.TestCase):
         return image_input, mask, (0.308, 0.308)
 
     def make_dataset(self, root, **kwargs):
+        split = kwargs.pop("split", "train")
         return CAMUSDataset(
-            split="train",
+            split=split,
             phases=("ED", "ES"),
             target_size=self.TARGET,
             split_root=root,
@@ -279,8 +277,6 @@ class TestCAMUSDatasetAugmentation(unittest.TestCase):
                     self.assertLess(
                         centre_offset(sample["image"], sample["mask"]), 1.0
                     )
-                    # Geometry and spacing describe the pre-augmentation
-                    # mapping and must be left untouched.
                     self.assertEqual(sample["geometry"], baseline["geometry"])
                     self.assertEqual(
                         sample["pixel_spacing"], baseline["pixel_spacing"]
@@ -353,6 +349,32 @@ class TestCAMUSDatasetAugmentation(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "non-negative"):
                 self.make_dataset(root, augment=True, augment_seed=-1)
+
+    def test_validation_split_rejects_augmentation(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.create_split_files(root)
+
+            with self.assertRaisesRegex(
+                ValueError,
+                "Data augmentation is allowed only for the training split",
+            ):
+                self.make_dataset(
+                    root, split="validation", augment=True
+                )
+
+    def test_test_split_rejects_augmentation(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.create_split_files(root)
+
+            with self.assertRaisesRegex(
+                ValueError,
+                "Data augmentation is allowed only for the training split",
+            ):
+                self.make_dataset(
+                    root, split="test", augment=True
+                )
 
 
 if __name__ == "__main__":

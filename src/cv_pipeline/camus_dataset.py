@@ -87,7 +87,12 @@ class CAMUSDataset(Dataset):
             )
 
         if not isinstance(augment, bool):
-            raise TypeError("augment must be a bool")
+           raise TypeError("augment must be a bool")
+
+        if augment and split != "train":
+           raise ValueError(
+           "Data augmentation is allowed only for the training split"
+           )
 
         if isinstance(augment_seed, (bool, np.bool_)) or not isinstance(
             augment_seed, (int, np.integer)

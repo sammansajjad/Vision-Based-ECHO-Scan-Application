@@ -203,3 +203,122 @@ def transform_image_and_mask(
     transformed_mask = transformed_mask.astype(np.uint8, copy=False)
 
     return transformed_image, transformed_mask, geometry
+
+
+def restore_mask_to_original(
+    mask: np.ndarray,
+    geometry: GeometryTransform,
+) -> np.ndarray:
+    """Restore a binary model-space mask to the original image dimensions.
+
+    Removes the exact padding recorded during preprocessing, then resizes
+    the mask to its original dimensions using nearest-neighbor interpolation.
+
+    This restores the original pixel grid; it does not apply a NIfTI affine.
+    """
+
+    if not isinstance(mask, np.ndarray):
+        raise TypeError("mask must be a NumPy array")
+
+    if not isinstance(geometry, GeometryTransform):
+        raise TypeError("geometry must be a GeometryTransform")
+
+    if mask.ndim != 2:
+        raise ValueError("mask must be a 2D array")
+
+    if mask.size == 0:
+        raise ValueError("mask must not be empty")
+
+    if not np.issubdtype(mask.dtype, np.number):
+        raise TypeError("mask must contain numeric values")
+
+    if not np.isfinite(mask).all():
+        raise ValueError("mask must contain only finite values")
+
+    if not np.isin(mask, [0, 1]).all():
+        raise ValueError("mask must be binary, containing only 0 and 1")
+
+    # Validate all geometry dimensions and padding values.
+    dimension_names = (
+        "original_height",
+        "original_width",
+        "resized_height",
+        "resized_width",
+        "target_height",
+        "target_width",
+    )
+
+    padding_names = (
+        "pad_top",
+        "pad_bottom",
+        "pad_left",
+        "pad_right",
+    )
+
+    for name in dimension_names:
+        value = getattr(geometry, name)
+
+        if (
+            isinstance(value, (bool, np.bool_))
+            or not isinstance(value, (int, np.integer))
+            or value <= 0
+        ):
+            raise ValueError(
+                f"geometry {name} must be a positive integer"
+            )
+
+    for name in padding_names:
+        value = getattr(geometry, name)
+
+        if (
+            isinstance(value, (bool, np.bool_))
+            or not isinstance(value, (int, np.integer))
+            or value < 0
+        ):
+            raise ValueError(
+                f"geometry {name} must be a non-negative integer"
+            )
+
+    # Verify that resized dimensions and padding reconstruct
+    # the exact model input dimensions.
+    if (
+        geometry.resized_height
+        + geometry.pad_top
+        + geometry.pad_bottom
+        != geometry.target_height
+    ):
+        raise ValueError(
+            "geometry has inconsistent vertical dimensions"
+        )
+
+    if (
+        geometry.resized_width
+        + geometry.pad_left
+        + geometry.pad_right
+        != geometry.target_width
+    ):
+        raise ValueError(
+            "geometry has inconsistent horizontal dimensions"
+        )
+
+    if mask.shape != (geometry.target_height, geometry.target_width):
+        raise ValueError(
+            "mask dimensions must match the geometry target dimensions"
+        )
+
+    # Remove the exact padding applied during preprocessing.
+    bottom = geometry.target_height - geometry.pad_bottom
+    right = geometry.target_width - geometry.pad_right
+
+    unpadded_mask = mask[
+        geometry.pad_top:bottom,
+        geometry.pad_left:right,
+    ]
+
+    restored_mask = cv2.resize(
+        unpadded_mask,
+        (geometry.original_width, geometry.original_height),
+        interpolation=cv2.INTER_NEAREST,
+    )
+
+    return restored_mask.astype(np.uint8, copy=False)
