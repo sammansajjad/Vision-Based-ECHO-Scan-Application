@@ -5,12 +5,14 @@ import argparse
 import os
 import random
 import re
+from dataclasses import asdict
 
 import numpy as np
 import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
+from cv_pipeline.augmentation import AugmentationConfig
 from cv_pipeline.camus_dataset import CAMUSDataset
 from cv_pipeline.metrics import dice_coefficient, iou_score
 from cv_pipeline.models.unet import UNet
@@ -33,9 +35,10 @@ def save_checkpoint(
     validation_protocol,
     *,
     augment=False,
+    augment_config=None,
     run_name="",
 ):
-    """Save model weights, optimizer state, and validation metadata."""
+    """Save model weights, optimizer state, and experiment metadata."""
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, exist_ok=True)
@@ -49,6 +52,11 @@ def save_checkpoint(
             "seed": seed,
             "validation_protocol": validation_protocol,
             "augment": augment,
+            "augment_config": (
+                asdict(augment_config)
+                if augment_config is not None
+                else None
+            ),
             "run_name": run_name,
         },
         path,
@@ -57,10 +65,21 @@ def save_checkpoint(
     print(f"Checkpoint saved: {path}")
 
 
-def load_best_dice(path, validation_protocol) -> float:
-    """Load the best Dice score for the matching validation protocol."""
+def load_best_dice(
+    path,
+    validation_protocol,
+    augment=False,
+    augment_config=None,
+) -> float:
+    """Load best Dice only from a matching experiment configuration."""
     if not os.path.exists(path):
         return -1.0
+
+    expected_config = (
+        asdict(augment_config)
+        if augment_config is not None
+        else None
+    )
 
     try:
         checkpoint = torch.load(
@@ -69,11 +88,32 @@ def load_best_dice(path, validation_protocol) -> float:
             weights_only=True,
         )
 
-        # Never compare scores from different validation protocols.
         if checkpoint.get("validation_protocol") != validation_protocol:
             print(
                 "Warning: Existing best checkpoint uses a different "
                 "validation protocol. It will not be used for comparison."
+            )
+            return -1.0
+
+        if checkpoint.get("augment", False) != augment:
+            print(
+                "Warning: Existing best checkpoint uses a different "
+                "augmentation setting. It will not be used for comparison."
+            )
+            return -1.0
+
+        stored_config = checkpoint.get("augment_config")
+
+        # Older augmented checkpoints used the default AugmentationConfig.
+        # Only infer the default when the metadata field is genuinely absent.
+        if "augment_config" not in checkpoint and augment:
+            stored_config = asdict(AugmentationConfig())
+
+        if stored_config != expected_config:
+            print(
+                "Warning: Existing best checkpoint uses a different "
+                "augmentation configuration. It will not be used "
+                "for comparison."
             )
             return -1.0
 
@@ -100,12 +140,14 @@ def load_best_dice(path, validation_protocol) -> float:
     )
     return -1.0
 
+
 def make_loader(
     split: str,
     batch_size: int,
     shuffle: bool,
     augment: bool = False,
     augment_seed: int = 0,
+    augment_config: AugmentationConfig | None = None,
 ) -> DataLoader:
     """Create a CAMUS DataLoader for 4CH ED and ES frames."""
     dataset = CAMUSDataset(
@@ -115,6 +157,7 @@ def make_loader(
         target_size=(256, 256),
         augment=augment,
         augment_seed=augment_seed,
+        augment_config=augment_config,
     )
 
     return DataLoader(
@@ -123,6 +166,8 @@ def make_loader(
         shuffle=shuffle,
         num_workers=0,
     )
+
+
 def sample_weighted_mean_loss(
     batch_losses: list[tuple[float, int]]
 ) -> float:
@@ -250,6 +295,14 @@ def main():
         ),
     )
     parser.add_argument(
+        "--scale-off",
+        action="store_true",
+        help=(
+            "Disable random scale variation by fixing scale at 1.0. "
+            "Requires --augment."
+        ),
+    )
+    parser.add_argument(
         "--run-name",
         type=str,
         default="",
@@ -278,16 +331,30 @@ def main():
     if args.augment and not args.run_name:
         parser.error("--augment requires --run-name")
 
+    if args.scale_off and not args.augment:
+        parser.error("--scale-off requires --augment")
+
     set_seed(args.seed)
     device = torch.device("cpu")
 
+    augment_config = None
+
+    if args.augment:
+        if args.scale_off:
+            augment_config = AugmentationConfig(
+                scale_range=(1.0, 1.0)
+            )
+        else:
+            augment_config = AugmentationConfig()
+
     train_loader = make_loader(
-    "train",
-    args.batch_size,
-    shuffle=True,
-    augment=args.augment,
-    augment_seed=args.seed,
-)
+        "train",
+        args.batch_size,
+        shuffle=True,
+        augment=args.augment,
+        augment_seed=args.seed,
+        augment_config=augment_config,
+    )
 
     val_loader = make_loader(
         "validation",
@@ -306,7 +373,6 @@ def main():
 
     checkpoint_dir = os.path.join("outputs", "checkpoints")
 
-    # An empty run name keeps the original checkpoint file names.
     run_suffix = f"_{args.run_name}" if args.run_name else ""
 
     latest_checkpoint_path = os.path.join(
@@ -329,6 +395,8 @@ def main():
     best_dice = load_best_dice(
         best_checkpoint_path,
         validation_protocol,
+        augment=args.augment,
+        augment_config=augment_config,
     )
 
     parameter_count = sum(
@@ -347,13 +415,14 @@ def main():
     print(f"Max validation batches: {args.max_val_batches}")
     print(f"Validation protocol: {validation_protocol}")
     print(f"Augment: {args.augment}")
+    print(f"Scale variation disabled: {args.scale_off}")
+    print(f"Augmentation config: {augment_config}")
     print(f"Run name: {args.run_name or '(none)'}")
-    print(f"Best validation Dice for this protocol: {best_dice:.4f}")
+    print(f"Best validation Dice for this configuration: {best_dice:.4f}")
 
     for epoch in range(args.epochs):
         model.train()
 
-        # Store (batch loss, batch sample count).
         batch_losses = []
 
         for batch_index, batch in enumerate(train_loader):
@@ -417,7 +486,6 @@ def main():
             f"val_iou={val_metrics['iou']:.4f}"
         )
 
-        # Save the most recently completed epoch.
         save_checkpoint(
             latest_checkpoint_path,
             model,
@@ -427,10 +495,10 @@ def main():
             args.seed,
             validation_protocol,
             augment=args.augment,
+            augment_config=augment_config,
             run_name=args.run_name,
         )
 
-        # Preserve the best result for this validation protocol.
         current_dice = val_metrics["dice"]
 
         if current_dice > best_dice:
@@ -443,6 +511,7 @@ def main():
                 args.seed,
                 validation_protocol,
                 augment=args.augment,
+                augment_config=augment_config,
                 run_name=args.run_name,
             )
 

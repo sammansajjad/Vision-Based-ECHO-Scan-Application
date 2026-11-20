@@ -49,6 +49,7 @@ class CAMUSDataset(Dataset):
         frame_loader: FrameLoader = load_camus_frame,
         augment: bool = False,
         augment_seed: int = 0,
+        augment_config: AugmentationConfig | None = None,
     ):
         split = split.lower()
         view = view.upper()
@@ -87,12 +88,12 @@ class CAMUSDataset(Dataset):
             )
 
         if not isinstance(augment, bool):
-           raise TypeError("augment must be a bool")
+            raise TypeError("augment must be a bool")
 
         if augment and split != "train":
-           raise ValueError(
-           "Data augmentation is allowed only for the training split"
-           )
+            raise ValueError(
+                "Data augmentation is allowed only for the training split"
+            )
 
         if isinstance(augment_seed, (bool, np.bool_)) or not isinstance(
             augment_seed, (int, np.integer)
@@ -101,6 +102,18 @@ class CAMUSDataset(Dataset):
 
         if augment_seed < 0:
             raise ValueError("augment_seed must be non-negative")
+
+        if augment_config is not None and not isinstance(
+            augment_config, AugmentationConfig
+        ):
+            raise TypeError(
+                "augment_config must be an AugmentationConfig"
+            )
+
+        if not augment and augment_config is not None:
+            raise ValueError(
+                "augment_config can only be provided when augment=True"
+            )
 
         self.split = split
         self.view = view
@@ -111,7 +124,11 @@ class CAMUSDataset(Dataset):
         self.augment_seed = int(augment_seed)
 
         if self.augment:
-            self._augment_config = AugmentationConfig()
+            self._augment_config = (
+                augment_config
+                if augment_config is not None
+                else AugmentationConfig()
+            )
             self._rng = np.random.default_rng(self.augment_seed)
 
         split_ids = load_split_patient_ids(split_root)

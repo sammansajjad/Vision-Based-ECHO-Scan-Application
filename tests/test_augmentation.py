@@ -350,6 +350,66 @@ class TestCAMUSDatasetAugmentation(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "non-negative"):
                 self.make_dataset(root, augment=True, augment_seed=-1)
 
+    def test_custom_augmentation_config_is_used(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.create_split_files(root)
+
+            config = AugmentationConfig(
+                max_rotation_deg=0.0,
+                scale_range=(1.0, 1.0),
+                max_translation_axis0=0.0,
+                max_translation_axis1=0.0,
+                gain_range=(1.0, 1.0),
+            )
+
+            dataset = self.make_dataset(
+                root,
+                augment=True,
+                augment_config=config,
+            )
+
+            sample = dataset[0]
+            params = sample["augmentation"]
+
+            self.assertTrue(params["applied"])
+            self.assertEqual(params["scale"], 1.0)
+            self.assertEqual(params["angle_deg"], 0.0)
+            self.assertEqual(params["translate_axis0"], 0.0)
+            self.assertEqual(params["translate_axis1"], 0.0)
+            self.assertEqual(params["gain"], 1.0)
+
+    def test_rejects_invalid_augmentation_config_type(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.create_split_files(root)
+
+            with self.assertRaisesRegex(
+                TypeError, "augment_config must be an AugmentationConfig"
+            ):
+                self.make_dataset(
+                    root,
+                    augment=True,
+                    augment_config={},
+                )
+
+    def test_rejects_config_when_augmentation_is_disabled(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.create_split_files(root)
+
+            config = AugmentationConfig()
+
+            with self.assertRaisesRegex(
+                ValueError,
+                "augment_config can only be provided when augment=True",
+            ):
+                self.make_dataset(
+                    root,
+                    augment=False,
+                    augment_config=config,
+                )
+
     def test_validation_split_rejects_augmentation(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
