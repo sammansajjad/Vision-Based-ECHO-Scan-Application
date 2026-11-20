@@ -201,5 +201,13 @@ def augment_image_and_mask(image, mask, rng, config=None):
     return (
         image.copy(),
         mask.copy(),
-        {"applied": False, "attempts": int(config.max_attempts)},
+        {
+            "angle_deg": 0.0,
+            "scale": 1.0,
+            "translate_axis0": 0.0,
+            "translate_axis1": 0.0,
+            "gain": 1.0,
+            "attempts": int(config.max_attempts),
+            "applied": False,
+        },
     )
