@@ -1,5 +1,5 @@
 
-"""Training loop for binary CAMUS 4CH LV segmentation."""
+"""Training loop for binary CAMUS LV segmentation (2CH or 4CH)."""
 
 import argparse
 import os
@@ -37,6 +37,7 @@ def save_checkpoint(
     augment=False,
     augment_config=None,
     run_name="",
+    view="4CH",
 ):
     """Save model weights, optimizer state, and experiment metadata."""
     directory = os.path.dirname(path)
@@ -58,6 +59,7 @@ def save_checkpoint(
                 else None
             ),
             "run_name": run_name,
+            "view": view,
         },
         path,
     )
@@ -70,6 +72,7 @@ def load_best_dice(
     validation_protocol,
     augment=False,
     augment_config=None,
+    view="4CH",
 ) -> float:
     """Load best Dice only from a matching experiment configuration."""
     if not os.path.exists(path):
@@ -92,6 +95,17 @@ def load_best_dice(
             print(
                 "Warning: Existing best checkpoint uses a different "
                 "validation protocol. It will not be used for comparison."
+            )
+            return -1.0
+
+        # Older checkpoints do not contain view metadata.
+        # They were created by the original 4CH-only training script.
+        stored_view = checkpoint.get("view", "4CH")
+
+        if stored_view != view:
+            print(
+                "Warning: Existing best checkpoint belongs to a different "
+                "view. It will not be used for comparison."
             )
             return -1.0
 
@@ -148,11 +162,20 @@ def make_loader(
     augment: bool = False,
     augment_seed: int = 0,
     augment_config: AugmentationConfig | None = None,
+    view: str = "4CH",
 ) -> DataLoader:
-    """Create a CAMUS DataLoader for 4CH ED and ES frames."""
+    """Create a CAMUS DataLoader for the selected view's ED and ES frames."""
+
+    view = view.upper()
+
+    if view not in ("2CH", "4CH"):
+        raise ValueError(
+            f"Unsupported CAMUS view: {view}. Expected '2CH' or '4CH'."
+        )
+
     dataset = CAMUSDataset(
         split=split,
-        view="4CH",
+        view=view,
         phases=("ED", "ES"),
         target_size=(256, 256),
         augment=augment,
@@ -247,7 +270,15 @@ def evaluate(model, loader, device):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Train a U-Net for CAMUS 4CH LV segmentation."
+        description="Train a U-Net for CAMUS LV segmentation (2CH or 4CH)."
+    )
+
+    parser.add_argument(
+        "--view",
+        type=str,
+        choices=("2CH", "4CH"),
+        default="4CH",
+        help="CAMUS view to train on: 2CH or 4CH (default: 4CH).",
     )
 
     parser.add_argument(
@@ -256,18 +287,21 @@ def main():
         default=1,
         help="Number of training epochs (default: 1).",
     )
+
     parser.add_argument(
         "--batch-size",
         type=int,
         default=2,
         help="Number of frames per batch (default: 2).",
     )
+
     parser.add_argument(
         "--seed",
         type=int,
         default=42,
         help="Random seed for reproducibility (default: 42).",
     )
+
     parser.add_argument(
         "--max-train-batches",
         type=int,
@@ -277,6 +311,7 @@ def main():
             "training split (default: 2, smoke test)."
         ),
     )
+
     parser.add_argument(
         "--max-val-batches",
         type=int,
@@ -286,6 +321,7 @@ def main():
             "split (default: 2, smoke test)."
         ),
     )
+
     parser.add_argument(
         "--augment",
         action="store_true",
@@ -294,6 +330,7 @@ def main():
             "--run-name; default: off)."
         ),
     )
+
     parser.add_argument(
         "--scale-off",
         action="store_true",
@@ -302,6 +339,7 @@ def main():
             "Requires --augment."
         ),
     )
+
     parser.add_argument(
         "--run-name",
         type=str,
@@ -309,7 +347,7 @@ def main():
         help=(
             "Suffix for checkpoint file names so runs do not "
             "overwrite each other (letters, digits, - and _ only; "
-            "default: none, which keeps the original file names)."
+            "default: none)."
         ),
     )
 
@@ -354,12 +392,14 @@ def main():
         augment=args.augment,
         augment_seed=args.seed,
         augment_config=augment_config,
+        view=args.view,
     )
 
     val_loader = make_loader(
         "validation",
         args.batch_size,
         shuffle=False,
+        view=args.view,
     )
 
     model = UNet().to(device)
@@ -374,10 +414,11 @@ def main():
     checkpoint_dir = os.path.join("outputs", "checkpoints")
 
     run_suffix = f"_{args.run_name}" if args.run_name else ""
+    view_prefix = args.view.lower()
 
     latest_checkpoint_path = os.path.join(
         checkpoint_dir,
-        f"unet_4ch_latest{run_suffix}.pth",
+        f"unet_{view_prefix}_latest{run_suffix}.pth",
     )
 
     if args.max_val_batches == 0:
@@ -389,7 +430,7 @@ def main():
 
     best_checkpoint_path = os.path.join(
         checkpoint_dir,
-        f"unet_4ch_best_{validation_protocol}{run_suffix}.pth",
+        f"unet_{view_prefix}_best_{validation_protocol}{run_suffix}.pth",
     )
 
     best_dice = load_best_dice(
@@ -397,6 +438,7 @@ def main():
         validation_protocol,
         augment=args.augment,
         augment_config=augment_config,
+        view=args.view,
     )
 
     parameter_count = sum(
@@ -405,6 +447,7 @@ def main():
     )
 
     print(f"Device: {device}")
+    print(f"View: {args.view}")
     print(f"Seed: {args.seed}")
     print(f"Batch size: {args.batch_size}")
     print("Learning rate: 0.001")
@@ -418,6 +461,8 @@ def main():
     print(f"Scale variation disabled: {args.scale_off}")
     print(f"Augmentation config: {augment_config}")
     print(f"Run name: {args.run_name or '(none)'}")
+    print(f"Latest checkpoint: {latest_checkpoint_path}")
+    print(f"Best checkpoint: {best_checkpoint_path}")
     print(f"Best validation Dice for this configuration: {best_dice:.4f}")
 
     for epoch in range(args.epochs):
@@ -497,6 +542,7 @@ def main():
             augment=args.augment,
             augment_config=augment_config,
             run_name=args.run_name,
+            view=args.view,
         )
 
         current_dice = val_metrics["dice"]
@@ -513,6 +559,7 @@ def main():
                 augment=args.augment,
                 augment_config=augment_config,
                 run_name=args.run_name,
+                view=args.view,
             )
 
             best_dice = current_dice

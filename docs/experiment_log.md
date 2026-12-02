@@ -843,3 +843,244 @@ Completed: investigation of four difficult validation cases, original-to-model m
 The experiment identified both under-segmentation and over-segmentation patterns across the selected cases.
 
 The existing U-Net checkpoint, preprocessing pipeline, and global probability threshold of 0.50 were retained without modification. No model improvement or clinical validation is claimed.
+## EXP-015 - CAMUS-Inspired 4CH LV Geometry and Diameter Search Audit
+
+### Purpose
+
+Investigate the CAMUS-inspired Simpson-style LV geometry procedure and examine the behaviour of its perpendicular diameter-search method before selecting an approach for future EF-estimation experiments.
+
+The investigation focused on base and apex identification, long-axis construction, diameter sampling, initial-distance search behaviour, and agreement between the original search measurements and independently detected mask-intersection intervals.
+
+### Dataset and Scope
+
+- Dataset: CAMUS.
+- View: 4CH.
+- Mask source: Ground-truth LV cavity masks (label 1).
+- Selected training cases: patient0182 ES, patient0318 ES, and patient0411 ED.
+- Diameters examined: 20 per case, 60 total.
+- Isotropic spacing: approximately 0.308 mm/pixel.
+- EF estimation: Not performed.
+
+### Method
+
+- Reproduced the CAMUS-inspired base, apex, long-axis, and perpendicular diameter construction.
+- Retained the original CAMUS boundary-search starting distance of 8 pixels.
+- Audited all 20 diameter positions in each selected case.
+- Recorded rounded sample-centre membership in the binary mask.
+- Inspected complete normal lines using bilinear interpolation of the resized binary mask and a 0.5 threshold.
+- Compared original diameter measurements with detected contiguous interval widths for valid-crossing cases.
+
+### Observed Evidence
+
+The all-20-diameter audit generated 60 summary records and 66 detected interval records.
+
+**Sample-centre membership:**
+
+| Patient | Phase | Centres inside mask |
+|---|---|---:|
+| patient0182 | ES | 19/20 |
+| patient0318 | ES | 20/20 |
+| patient0411 | ED | 19/20 |
+| **Total** | | **58/60** |
+
+All three first-diameter positions had an interpolated centre value of 0.5. However, only patient0182 ES and patient0411 ED had rounded centre pixels outside the binary mask.
+
+**Detected interval distribution:**
+
+| Intervals per diameter | Number of diameters |
+|---:|---:|
+| 1 | 58 |
+| 2 | 1 |
+| 6 | 1 |
+| **Total** | **60** |
+
+**Original search status:**
+
+- 57 diameters had valid crossings in both search directions.
+- 3 first-diameter cases returned the initial 8-pixel distance in both directions.
+- Each of these three original measurements was approximately 4.928 mm.
+
+**Agreement for the 57 valid-crossing diameters:**
+
+| Metric | Result |
+|---|---:|
+| Mean signed difference | +0.144579 mm |
+| Mean absolute difference | 0.144609 mm |
+| Maximum absolute difference | 0.278895 mm |
+| Minimum signed difference | -0.000844 mm |
+| Maximum signed difference | +0.278895 mm |
+
+The three exceptional first diameters had different complete-line intersection patterns:
+
+- patient0182 ES: 6 intervals, with widths from approximately 0.189 to 6.814 mm.
+- patient0318 ES: 1 interval, approximately 10.773 mm.
+- patient0411 ED: 2 intervals, approximately 1.693 and 12.512 mm.
+
+### Interpretation
+
+The original CAMUS search measurements showed close numerical agreement with the complete-line interval-width diagnostic for the 57 valid-crossing diameters.
+
+The three initial-background cases behaved differently. Both directional searches returned the initial 8-pixel distance, producing a fixed measurement of approximately 4.928 mm, while the complete-line analysis detected different interval patterns.
+
+These findings identify an initial-distance limitation that requires caution when interpreting the affected measurements. They do not justify automatically replacing the original measurements with the nearest or longest detected interval.
+
+The original geometry implementation was retained without modification.
+
+### Limitations
+
+- Only three selected training patient-phase cases were included in the all-20-diameter audit.
+- Ground-truth masks were used; U-Net-predicted masks were not evaluated in this experiment.
+- The interval diagnostic and original search use the same resized binary masks and are not independent anatomical measurements.
+- Bilinear interpolation and the 0.5 threshold are diagnostic choices.
+- Numerical agreement does not establish anatomical correctness or clinical measurement accuracy.
+- No expert anatomical reference measurements were available.
+- No EF calculation, EF regression, or EF-based classification was performed.
+- The investigation does not establish the suitability of a 4CH-only method for biplane Simpson EF estimation.
+
+### Status
+
+Completed: selected-case geometry inspection, original diameter-search investigation, all-20-diameter audit, complete-line intersection analysis, numerical agreement verification, and formal report preparation.
+
+Generated outputs:
+
+- `outputs/evaluations/exp015_all_diameter_intersections/all_20_diameters_summary.csv`
+- `outputs/evaluations/exp015_all_diameter_intersections/all_20_diameters_intervals.csv`
+- `docs/experiments/EXP-015_ef_geometry_audit_report.md`
+
+The original CAMUS-inspired geometry and search implementation remain unchanged. No EF-estimation or clinical-validity claim is made.
+
+## EXP-016 - CAMUS EF Metadata Integrity Audit
+
+### Objective
+
+Audit the completeness, validity, and consistency of CAMUS patient-level Ejection Fraction (EF) metadata before beginning EF estimation development. Verify the official train, validation, and test split coverage and inspect view-specific metadata in `Info_2CH.cfg` and `Info_4CH.cfg`.
+
+### Dataset and Scope
+
+- Dataset: CAMUS.
+- Metadata source: `Info_2CH.cfg` and `Info_4CH.cfg`.
+- Patient population: all 500 patients listed in the official dataset splits.
+- Official split: 400 training, 50 validation, and 50 test patients.
+- Audited fields: EF, ED, ES, NbFrame, Sex, Age, and ImageQuality.
+- Both views were audited independently. ImageQuality was retained separately for each view because image quality can differ between 2CH and 4CH.
+
+The audit checked:
+- Patient directory coverage against official split IDs.
+- Presence and validity of EF values in both views.
+- Numerical agreement of 2CH and 4CH EF values.
+- ED and ES frame indices against each view's NbFrame.
+- Cross-view consistency of Sex and Age.
+- Metadata parsing and validation errors.
+- Duplicate patient IDs in the generated audit CSV.
+
+### Results
+
+**Overall result: PASS**
+
+| Check | Result |
+|---|---:|
+| Official patients audited | 500 |
+| Training patients | 400 |
+| Validation patients | 50 |
+| Test patients | 50 |
+| Patient directories missing from splits | 0 |
+| Split IDs missing patient directories | 0 |
+| Patients with valid EF in both views | 500 |
+| Patients with matching 2CH/4CH EF | 500 |
+| EF mismatches | 0 |
+| Patients with valid ED/ES indices in both views | 500 |
+| Patients with matching Sex | 500 |
+| Patients with matching Age | 500 |
+| Patients with metadata errors | 0 |
+| Duplicate patient IDs in CSV | 0 |
+
+ImageQuality values were retained independently for 2CH and 4CH and were not compared across views.
+
+### Interpretation
+
+The audit establishes that all 500 official CAMUS patients have valid EF metadata in both view-specific configuration files and that the two recorded EF values agree for every patient.
+
+This supports treating the CAMUS EF metadata as a single patient-level reference target in subsequent EF estimation experiments. ED and ES frame indices must nevertheless remain view-specific because the corresponding frame numbers can differ between views.
+
+The audit also confirms complete metadata coverage across the official splits. The test split was inspected for dataset-integrity verification only; its EF values must remain excluded from model development, method selection, and threshold tuning.
+
+### Limitations
+
+- This experiment verifies metadata integrity, not the accuracy of EF estimates derived from image segmentation.
+- Agreement between two metadata files does not independently establish the clinical accuracy of the recorded EF values.
+- No EF regression, EF estimation from predicted masks, or EF-based classification was performed.
+- No clinical thresholds or classification categories were selected.
+- The audit does not establish that the current 4CH-only segmentation pipeline can reproduce the CAMUS biplane Simpson EF calculation.
+
+### Generated Outputs
+
+- `scripts/audit_camus_ef_metadata.py`
+- `outputs/audits/camus_ef_metadata/camus_ef_metadata_audit.csv`
+- `outputs/audits/camus_ef_metadata/camus_ef_metadata_audit_summary.txt`
+
+### Status
+
+Completed: official split coverage verification, 2CH/4CH EF metadata validation, ED/ES frame-index validation, Sex and Age consistency checks, view-specific ImageQuality handling, CSV integrity checks, and summary report generation.
+
+**Final status: PASS.** No EF estimation or clinical-validity claim is made.
+
+## EXP-018: Preliminary Biplane Simpson EF Estimation
+
+### Objective
+
+Integrate the trained 2CH and 4CH U-Net segmentation models with the CAMUS biplane Simpson method to estimate EDV, ESV, and EF from ED and ES masks.
+
+### Configuration
+
+- Patient: patient0001 (training split)
+- 2CH checkpoint: `unet_2ch_best_full_validation_exp017_2ch_baseline_s42.pth`
+- 4CH checkpoint: `unet_4ch_best_full_validation_exp013_scaleoff_seed123.pth`
+- Segmentation threshold: 0.50
+- Postprocessing: None
+- Geometry: EXP-015 implementation
+- Volume and EF rounding: Official CAMUS notebook convention
+
+### Results
+
+| Measurement | Ground-truth masks | Predicted masks |
+|---|---:|---:|
+| EDV | 95 mL | 85 mL |
+| ESV | 44 mL | 35 mL |
+| EF | 54% | 59% |
+| Common disk step | 3.90208 mm | 3.67957 mm |
+
+CAMUS metadata reference EF: 54%.
+
+- Ground-truth-derived EF difference: 0 percentage points.
+- Predicted-mask EF difference: +5 percentage points.
+
+### Interpretation
+
+The ground-truth mask calculation reproduced the CAMUS metadata EF for this patient after applying the official notebook's integer-volume and integer-EF rounding convention.
+
+The predicted-mask calculation produced an EF of 59%. The lower predicted EDV and ESV demonstrate how segmentation differences can propagate into biplane volume and EF estimates.
+
+This experiment establishes an initial integration of both view-specific segmentation models with the biplane EF calculation pipeline. It is a single-patient engineering proof of concept, not a statistical or clinical validation.
+
+### Generated Outputs
+
+- `scripts/run_exp018_single_patient_ef.py`
+- `outputs/evaluations/exp018_single_patient_ef/patient0001_ef_results.csv`
+- `docs/experiments/EXP-018_preliminary_biplane_ef.md`
+
+### Verification
+
+- Both model checkpoints loaded successfully with strict state-dictionary matching.
+- All four view/phase masks were generated and restored to original dimensions.
+- Ground-truth and predicted biplane calculations completed.
+- Full project test suite: **133 passed, 111 subtests passed, 0 failures**.
+
+### Limitations and Next Work
+
+- Only one training patient was evaluated.
+- Matching the metadata after rounding is an implementation consistency check, not independent validation.
+- Further multi-patient validation is required.
+- No EF-based classification thresholds or categories were established.
+- The official test split remains reserved for final evaluation.
+
+**Final status: PASS for initial biplane pipeline integration. No clinical accuracy or generalisation claim is made.**
