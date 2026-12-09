@@ -1,0 +1,2 @@
+patient_id,view,phase,threshold,ground_truth_pixels,predicted_pixels,true_positive,false_positive,false_negative,dice,iou,relative_area_difference_percent,original_height,original_width,model_height,model_width
+patient0291,4CH,ES,0.5,3793,2045,1969,76,1824,0.6745460774237753,0.5089170328250194,-46.08489322436066,708,584,256,256

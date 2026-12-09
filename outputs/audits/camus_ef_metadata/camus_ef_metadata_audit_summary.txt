@@ -1,0 +1,41 @@
+CAMUS EF metadata audit
+================================
+CAMUS root: data\raw\CAMUS_public\database_nifti
+Official split patients: 500
+Patient directories: 500
+Split IDs missing directories: 0
+Directories absent from splits: 0
+
+Split summary
+--------------------------------
+train: 400 patients
+  Both EF values valid: 400
+  EF values match: 400
+  EF mismatches: 0
+  Both views have valid ED/ES frames: 400
+  Patients with metadata errors: 0
+validation: 50 patients
+  Both EF values valid: 50
+  EF values match: 50
+  EF mismatches: 0
+  Both views have valid ED/ES frames: 50
+  Patients with metadata errors: 0
+test: 50 patients
+  Both EF values valid: 50
+  EF values match: 50
+  EF mismatches: 0
+  Both views have valid ED/ES frames: 50
+  Patients with metadata errors: 0
+
+Overall summary
+--------------------------------
+Patients audited: 500
+Patients with metadata errors: 0
+Patients with matching Sex: 500
+Patients with matching Age: 500
+ImageQuality: retained separately for 2CH and 4CH; not compared across views
+
+CSV: outputs\audits\camus_ef_metadata\camus_ef_metadata_audit.csv
+Summary: outputs\audits\camus_ef_metadata\camus_ef_metadata_audit_summary.txt
+
+RESULT: PASS

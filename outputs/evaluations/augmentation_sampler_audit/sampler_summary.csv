@@ -1,0 +1,2 @@
+seed,training_frames,proposals_per_frame,total_proposals,total_accepted,total_rejected,overall_acceptance_rate,overall_rejection_rate,proposed_scale_mean,accepted_scale_mean,proposed_scale_median,accepted_scale_median,proposed_scale_std,accepted_scale_std,accepted_scale_min,accepted_scale_max
+42,800,1000,800000,501455,298545,0.62681875,0.37318125,1.000013392809167,1.0373487183394068,1.0000165161948407,1.0374364430973577,0.05775802690276728,0.03620315420190512,0.9650300232636444,1.0999998426567346
